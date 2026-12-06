@@ -79,11 +79,13 @@ public class JwtService {
   }
 
   private static String fingerprint(String token) {
+    // Hash the signed input, not the signature encoding (which can have aliases).
+    String signedInput = token.substring(0, token.lastIndexOf('.'));
     try {
       return HexFormat.of()
           .formatHex(
               MessageDigest.getInstance("SHA-256")
-                  .digest(token.getBytes(StandardCharsets.UTF_8)));
+                  .digest(signedInput.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException("SHA-256 unavailable", exception);
     }

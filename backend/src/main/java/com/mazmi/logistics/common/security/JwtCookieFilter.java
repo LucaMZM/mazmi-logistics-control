@@ -34,19 +34,20 @@ public class JwtCookieFilter extends OncePerRequestFilter {
       Arrays.stream(request.getCookies())
           .filter(cookie -> COOKIE_NAME.equals(cookie.getName()))
           .findFirst()
-          .ifPresent(cookie -> authenticate(cookie, request));
+          .ifPresent(this::authenticate);
     }
     chain.doFilter(request, response);
   }
 
-  private void authenticate(Cookie cookie, HttpServletRequest request) {
+  private void authenticate(Cookie cookie) {
     try {
-      String email = jwtService.subject(cookie.getValue());
-      UserDetails details = userDetailsService.loadUserByUsername(email);
+      JwtService.SessionIdentity session = jwtService.session(cookie.getValue());
+      if (!jwtService.isActive(session)) return;
+      UserDetails details = userDetailsService.loadUserByUsername(session.email());
       if (details.isEnabled()) {
         UsernamePasswordAuthenticationToken authentication =
             new UsernamePasswordAuthenticationToken(details, null, details.getAuthorities());
-        authentication.setDetails(request.getRemoteAddr());
+        authentication.setDetails(session);
         SecurityContextHolder.getContext().setAuthentication(authentication);
       }
     } catch (RuntimeException ignored) {

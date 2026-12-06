@@ -3,6 +3,7 @@ package com.mazmi.logistics;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.mazmi.logistics.common.security.JwtService;
 import com.mazmi.logistics.orders.OrderPriority;
 import com.mazmi.logistics.orders.OrderService;
 import com.mazmi.logistics.orders.dto.OrderDtos;
@@ -44,10 +45,30 @@ class PostgresConstraintTest {
 
   @Autowired JdbcTemplate jdbc;
   @Autowired OrderService orderService;
+  @Autowired JwtService jwtService;
 
   @AfterEach
   void clearSecurity() {
     SecurityContextHolder.clearContext();
+  }
+
+  @Test
+  void logoutRevocationIsDurableAndDoesNotRevokeAnotherLogin() {
+    String first = jwtService.issue("viewer@test.invalid", "VIEWER");
+    String second = jwtService.issue("viewer@test.invalid", "VIEWER");
+    JwtService.SessionIdentity firstSession = jwtService.session(first);
+    assertThat(first).isNotEqualTo(second);
+    assertThat(jwtService.isActive(firstSession)).isTrue();
+    jwtService.revoke(first);
+    jwtService.revoke(first);
+    assertThat(jwtService.isActive(firstSession)).isFalse();
+    assertThat(jwtService.isActive(jwtService.session(second))).isTrue();
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from revoked_access_tokens where fingerprint = ?",
+                Integer.class,
+                firstSession.fingerprint()))
+        .isEqualTo(1);
   }
 
   @Test

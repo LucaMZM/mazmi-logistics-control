@@ -2,6 +2,7 @@ package com.mazmi.logistics.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -116,6 +117,17 @@ class AuthSecurityIntegrationTest {
         .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))
         .andExpect(jsonPath("$.status").value(401))
         .andExpect(jsonPath("$.path").value("/api/v1/auth/me"));
+  }
+
+  @Test
+  void logoutRevokesPresentedCookieAndClearsIt() throws Exception {
+    Cookie csrfCookie = csrfCookie();
+    mvc.perform(
+            post("/api/v1/auth/logout")
+                .cookie(csrfCookie, new Cookie(JwtCookieFilter.COOKIE_NAME, "signed.jwt.token"))
+                .header("X-XSRF-TOKEN", csrfCookie.getValue()))
+        .andExpect(status().isNoContent());
+    verify(jwtService).revoke("signed.jwt.token");
   }
 
   private Cookie csrfCookie() throws Exception {

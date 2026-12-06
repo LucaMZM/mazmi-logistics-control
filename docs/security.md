@@ -4,10 +4,10 @@ Aplicación de demostración con datos ficticios y tracking simulado. No constit
 
 ## Controles existentes
 
-- JWT en cookie HttpOnly, SameSite=Lax; Secure configurable para HTTPS.
+- JWT en cookie HttpOnly, SameSite=Lax; Secure configurable para HTTPS. Cada login emite un identificador aleatorio. Logout persiste el hash SHA-256 de la parte firmada del token hasta su caducidad; no almacena el JWT.
 - CSRF en mutaciones HTTP, incluidos login y logout; CORS limitado al origen configurado.
 - Roles comprobados por Spring Security y no solo por guards Angular.
-- Handshake WebSocket autenticado. Suscripciones limitadas a `/topic/dashboard` y `/topic/shipments/{uuid}`. Publicaciones STOMP del cliente rechazadas.
+- Handshake WebSocket autenticado. El transporte vuelve a comprobar la revocación, expiración, usuario habilitado y roles antes de enviar o recibir mensajes; también revisa conexiones inactivas cada 15 segundos. Suscripciones limitadas a `/topic/dashboard` y `/topic/shipments/{uuid}`. Publicaciones STOMP del cliente rechazadas.
 - Precios y actores determinados por el servidor; acciones de negocio explícitas.
 - Transacciones, bloqueo optimista y restricciones PostgreSQL sobre reservas, saldos y asignaciones activas.
 - Publicación posterior al commit y aislamiento de fallos por envío y por topic.
@@ -25,8 +25,6 @@ La consulta OSV de las 119 coordenadas Maven del classpath runtime no devolvió 
 
 ## Límites que requieren una fase específica
 
-- Logout elimina la cookie del navegador, pero no revoca una copia del JWT antes de su caducidad.
-- La identidad WebSocket se establece en el handshake. Una sesión ya abierta no revalida periódicamente la caducidad del JWT o un cambio de rol; la aplicación cierra su conexión al salir.
 - No hay aislamiento multiempresa ni permisos por envío. Los usuarios autenticados comparten el entorno logístico.
 - El broker es local al proceso y no persistente; tras reconectar, el frontend recupera snapshots HTTP. No se garantiza entrega de cada evento.
 - Antes de exponer datos reales se necesitan HTTPS, política de secretos, protección frente a abuso del login, observabilidad y revisión del ciclo de sesiones.

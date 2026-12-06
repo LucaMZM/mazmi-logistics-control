@@ -99,6 +99,18 @@ class InventoryServiceTest {
   }
 
   @Test
+  void receiptCannotOverflowIntegerStock() {
+    UUID id = UUID.randomUUID();
+    level.setOnHand(Integer.MAX_VALUE);
+    when(inventory.findWithWarehouseAndProductById(id)).thenReturn(Optional.of(level));
+    assertThatThrownBy(() -> service.receive(id, 1, "overflow"))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining("constraints");
+    assertThat(level.getOnHand()).isEqualTo(Integer.MAX_VALUE);
+    org.mockito.Mockito.verifyNoInteractions(movements);
+  }
+
+  @Test
   void releaseRestoresAvailability() {
     level.setReserved(4);
     service.release(order, new User());

@@ -13,12 +13,17 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
 @Table(name = "shipments")
 public class Shipment extends AuditedEntity {
+  @Version
+  @Column(nullable = false)
+  private long version;
+
   @Column(name = "tracking_number", nullable = false, unique = true, length = 40)
   private String trackingNumber;
 

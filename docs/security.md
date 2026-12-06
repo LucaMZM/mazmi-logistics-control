@@ -9,7 +9,7 @@ Aplicación de demostración con datos ficticios y tracking simulado. No constit
 - Roles comprobados por Spring Security y no solo por guards Angular.
 - Handshake WebSocket autenticado. El transporte vuelve a comprobar la revocación, expiración, usuario habilitado y roles antes de enviar o recibir mensajes; también revisa conexiones inactivas cada 15 segundos. Suscripciones limitadas a `/topic/dashboard` y `/topic/shipments/{uuid}`. Publicaciones STOMP del cliente rechazadas.
 - Precios y actores determinados por el servidor; acciones de negocio explícitas.
-- Transacciones, bloqueo optimista y restricciones PostgreSQL sobre reservas, saldos y asignaciones activas.
+- Transacciones, bloqueo optimista en inventario, pedidos y envíos, y restricciones PostgreSQL sobre reservas, saldos y asignaciones activas. Una transición obsoleta no puede sobrescribir otra ya confirmada; el conflicto revierte la transacción completa.
 - Publicación posterior al commit y aislamiento de fallos por envío y por topic.
 - Escaneo del historial Git mediante Gitleaks en CI. `.env` y artefactos de compilación excluidos del repositorio.
 

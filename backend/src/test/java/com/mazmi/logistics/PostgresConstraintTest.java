@@ -5,22 +5,34 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.mazmi.logistics.common.security.JwtService;
 import com.mazmi.logistics.orders.OrderPriority;
+import com.mazmi.logistics.orders.OrderRepository;
 import com.mazmi.logistics.orders.OrderService;
 import com.mazmi.logistics.orders.dto.OrderDtos;
+import com.mazmi.logistics.shipments.ShipmentRepository;
+import com.mazmi.logistics.shipments.ShipmentStatus;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -46,6 +58,9 @@ class PostgresConstraintTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired OrderService orderService;
   @Autowired JwtService jwtService;
+  @Autowired OrderRepository orders;
+  @Autowired ShipmentRepository shipments;
+  @Autowired PlatformTransactionManager transactionManager;
 
   @AfterEach
   void clearSecurity() {
@@ -263,6 +278,122 @@ class PostgresConstraintTest {
                 Integer.class,
                 seeded.orderId()))
         .isEqualTo(2);
+  }
+
+  @Test
+  void concurrentConfirmationAndCancellationLeaveOneConsistentOrder() throws Exception {
+    SeededOrder seeded = insertDraftOrder(8, 8);
+    CyclicBarrier barrier = new CyclicBarrier(2);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var confirm =
+          executor.submit(
+              () -> mutateOrder(seeded, barrier, () -> orderService.confirm(seeded.orderId())));
+      var cancel =
+          executor.submit(
+              () -> mutateOrder(seeded, barrier, () -> orderService.cancel(seeded.orderId())));
+      assertThat(List.of(confirm.get(30, TimeUnit.SECONDS), cancel.get(30, TimeUnit.SECONDS)))
+          .containsExactlyInAnyOrder(true, false);
+    }
+
+    String status =
+        jdbc.queryForObject(
+            "select status from orders where id = ?", String.class, seeded.orderId());
+    assertThat(status).isIn("CONFIRMED", "CANCELLED");
+    int expected = "CONFIRMED".equals(status) ? 4 : 0;
+    for (UUID id : List.of(seeded.firstInventory(), seeded.secondInventory())) {
+      assertThat(
+              jdbc.queryForObject(
+                  "select reserved from inventory_levels where id = ?", Integer.class, id))
+          .isEqualTo(expected);
+    }
+    assertThat(
+            jdbc.queryForObject(
+                "select coalesce(sum(reserved_delta), 0) from stock_movements where order_id = ?",
+                Integer.class,
+                seeded.orderId()))
+        .isEqualTo(expected * 2);
+  }
+
+  private boolean mutateOrder(SeededOrder seeded, CyclicBarrier barrier, Runnable mutation) {
+    authenticate(seeded.email());
+    try {
+      new TransactionTemplate(transactionManager)
+          .executeWithoutResult(
+              transaction -> {
+                orders.findDetailedById(seeded.orderId()).orElseThrow();
+                awaitBarrier(barrier);
+                mutation.run();
+              });
+      return true;
+    } catch (OptimisticLockingFailureException exception) {
+      return false;
+    } finally {
+      clearSecurity();
+    }
+  }
+
+  @Test
+  void staleShipmentUpdateCannotOverwriteCommittedCancellation() throws Exception {
+    SeededOrder seeded = insertDraftOrder(8, 8);
+    UUID id = UUID.randomUUID();
+    insertShipment(id, tracking("VERSION"), seeded.orderId());
+    var loaded = new CountDownLatch(1);
+    var committed = new CountDownLatch(1);
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      var stale =
+          executor.submit(
+              () -> {
+                try {
+                  new TransactionTemplate(transactionManager)
+                      .executeWithoutResult(
+                          transaction -> {
+                            var shipment = shipments.findById(id).orElseThrow();
+                            loaded.countDown();
+                            awaitLatch(committed);
+                            shipment.setSimulationProgress(80);
+                          });
+                  return false;
+                } catch (OptimisticLockingFailureException exception) {
+                  return true;
+                }
+              });
+      try {
+        awaitLatch(loaded);
+        new TransactionTemplate(transactionManager)
+            .executeWithoutResult(
+                transaction ->
+                    shipments.findById(id).orElseThrow().setStatus(ShipmentStatus.CANCELLED));
+      } finally {
+        committed.countDown();
+      }
+      assertThat(stale.get(30, TimeUnit.SECONDS)).isTrue();
+    }
+    assertThat(jdbc.queryForObject("select status from shipments where id = ?", String.class, id))
+        .isEqualTo("CANCELLED");
+    assertThat(
+            jdbc.queryForObject(
+                "select simulation_progress from shipments where id = ?", Integer.class, id))
+        .isZero();
+  }
+
+  private void awaitBarrier(CyclicBarrier barrier) {
+    try {
+      barrier.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(exception);
+    } catch (BrokenBarrierException | TimeoutException exception) {
+      throw new IllegalStateException(exception);
+    }
+  }
+
+  private void awaitLatch(CountDownLatch latch) {
+    try {
+      if (!latch.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Race timed out");
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(exception);
+    }
   }
 
   private void insertProduct(UUID id, String sku) {

@@ -171,13 +171,16 @@ public class InventoryService {
   }
 
   private void apply(InventoryLevel level, int onHandDelta, int reservedDelta) {
-    int newOnHand = level.getOnHand() + onHandDelta;
-    int newReserved = level.getReserved() + reservedDelta;
-    if (newOnHand < 0 || newReserved < 0 || newReserved > newOnHand)
+    long newOnHand = (long) level.getOnHand() + onHandDelta;
+    long newReserved = (long) level.getReserved() + reservedDelta;
+    if (newOnHand < 0
+        || newOnHand > Integer.MAX_VALUE
+        || newReserved < 0
+        || newReserved > newOnHand)
       throw BusinessException.conflict(
           "INVALID_INVENTORY_BALANCE", "Inventory balance would violate stock constraints");
-    level.setOnHand(newOnHand);
-    level.setReserved(newReserved);
+    level.setOnHand((int) newOnHand);
+    level.setReserved((int) newReserved);
   }
 
   private void movement(

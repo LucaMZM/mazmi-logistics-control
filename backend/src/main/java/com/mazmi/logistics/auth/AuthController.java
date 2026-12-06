@@ -16,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -70,7 +71,9 @@ public class AuthController {
   }
 
   @PostMapping("/logout")
-  ResponseEntity<Void> logout() {
+  ResponseEntity<Void> logout(
+      @CookieValue(name = JwtCookieFilter.COOKIE_NAME, required = false) String token) {
+    jwtService.revoke(token);
     ResponseCookie cookie =
         ResponseCookie.from(JwtCookieFilter.COOKIE_NAME, "")
             .httpOnly(true)

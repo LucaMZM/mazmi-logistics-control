@@ -1,6 +1,7 @@
 package com.mazmi.logistics.common.web;
 
 import com.mazmi.logistics.common.exception.BusinessException;
+import com.mazmi.logistics.inventory.InventoryLevel;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.List;
@@ -36,10 +37,13 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
   ResponseEntity<ApiError> handleOptimisticLock(
       ObjectOptimisticLockingFailureException exception, HttpServletRequest request) {
+    boolean inventory = InventoryLevel.class.getName().equals(exception.getPersistentClassName());
     return response(
         HttpStatus.CONFLICT,
-        "CONCURRENT_INVENTORY_UPDATE",
-        "Inventory changed concurrently; refresh and retry",
+        inventory ? "CONCURRENT_INVENTORY_UPDATE" : "CONCURRENT_OPERATION_UPDATE",
+        inventory
+            ? "Inventory changed concurrently; refresh and retry"
+            : "Operation changed concurrently; refresh and retry",
         request,
         List.of());
   }

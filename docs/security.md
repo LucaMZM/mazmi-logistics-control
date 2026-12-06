@@ -4,7 +4,7 @@ Aplicación de demostración con datos ficticios y tracking simulado. No constit
 
 ## Controles existentes
 
-- JWT en cookie HttpOnly, SameSite=Lax; Secure configurable para HTTPS. Cada login emite un identificador aleatorio. Logout persiste el hash SHA-256 del token hasta su caducidad; no almacena el JWT.
+- JWT en cookie HttpOnly, SameSite=Lax; Secure configurable para HTTPS. Cada login emite un identificador aleatorio. Logout persiste el hash SHA-256 de la parte firmada del token hasta su caducidad; no almacena el JWT.
 - CSRF en mutaciones HTTP, incluidos login y logout; CORS limitado al origen configurado.
 - Roles comprobados por Spring Security y no solo por guards Angular.
 - Handshake WebSocket autenticado. El transporte vuelve a comprobar la revocación, expiración, usuario habilitado y roles antes de enviar o recibir mensajes; también revisa conexiones inactivas cada 15 segundos. Suscripciones limitadas a `/topic/dashboard` y `/topic/shipments/{uuid}`. Publicaciones STOMP del cliente rechazadas.
